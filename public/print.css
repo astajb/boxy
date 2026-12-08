@@ -12,11 +12,11 @@ body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,
 .big .code{font-size:1.4in;margin-top:.3in}
 .big .name{font-size:30pt;font-weight:700;margin-top:.15in;word-break:break-word}
 .big .where{font-size:16pt;color:#555;margin-top:.08in;text-transform:uppercase;letter-spacing:.08em}
-.grid{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,1fr)}
-.cell{border:1px dashed #bbb;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:.2in;text-align:center;overflow:hidden}
-.cell .qr svg{width:2.1in;height:2.1in;display:block}
-.cell .code{font-size:.5in;margin-top:.12in}
-.cell .name{font-size:13pt;font-weight:700;margin-top:.05in;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}
+.cell{border:1px dashed #bbb;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:.15in .2in;min-height:0;text-align:center;overflow:hidden}
+.cell .qr svg{width:1.85in;height:1.85in;display:block}
+.cell .code{font-size:.42in;margin-top:.1in}
+.cell .name{font-size:13pt;line-height:1.25;font-weight:700;margin-top:.06in;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media screen and (max-width:8in){.page{transform-origin:top center;zoom:.45}}
 @media print{
   body{background:#fff}

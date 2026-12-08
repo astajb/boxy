@@ -28,10 +28,14 @@ function layout({ title, user, body, back }) {
 <main class="wrap">
   <header class="bar">
     ${back ? `<a class="back" href="${esc(back.href)}">← ${esc(back.label)}</a>` : `<a class="brand" href="/"><span></span>Boxy</a>`}
-    ${user ? `<a class="chip" href="/who" title="Switch user">${esc(user.name)}</a>` : `<a class="chip ghost" href="/who">Pick name</a>`}
+    <div class="bar-right">
+      <button type="button" class="scan-btn" id="scan-btn" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></svg>Scan</button>
+      ${user ? `<a class="chip" href="/who" title="Switch user">${esc(user.name)}</a>` : `<a class="chip ghost" href="/who">Pick name</a>`}
+    </div>
   </header>
   ${body}
 </main>
+<script src="/scan.js?v=${V}" defer></script>
 </body></html>`;
 }
 

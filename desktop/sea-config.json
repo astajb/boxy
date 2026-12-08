@@ -7,6 +7,8 @@
     "better_sqlite3.node": "node_modules/better-sqlite3/build/Release/better_sqlite3.node",
     "style.css": "public/style.css",
     "print.css": "public/print.css",
-    "favicon.svg": "public/favicon.svg"
+    "favicon.svg": "public/favicon.svg",
+    "scan.js": "public/scan.js",
+    "vendor/jsQR.js": "public/vendor/jsQR.js"
   }
 }

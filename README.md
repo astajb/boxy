@@ -15,6 +15,7 @@ No accounts, no passwords, no categories, no custom fields. If you've bounced of
 - **Locations**: group totes by where they live (Basement, Garage, Attic).
 - **Item log**: every item is stamped with the date, time and who added it.
 - **Search**: find which tote the tree skirt is in.
+- **Scan button**: scan labels with a tablet or laptop camera (rear camera preferred). Shows up in Boxy.exe, on `localhost`, or when Boxy is served over HTTPS. Phones can just use their camera app.
 - **Name-only users**: tap your name and start adding. Scanning a label works for anyone, no name needed to look.
 - **Backup & data**: download a full backup, restore one, or purge everything, all from the app. Boxy saves a safety copy before any restore or purge.
 - **One container, one SQLite file**: easy to run and easy to back up.

@@ -60,16 +60,24 @@ function findEdge() {
   return null;
 }
 
-function openWindow(url) {
+function openWindow(url, { profile = 'window' } = {}) {
   if (NO_WINDOW) return;
+  // Browsers only allow the camera on secure pages. Let this window treat the
+  // Boxy server as secure so the Scan button works over plain http on the LAN.
+  let origin = '';
+  try { origin = new URL(url).origin; } catch {}
+  const trusted = [...new Set([origin, readConfig()?.server])]
+    .filter((o) => o && o.startsWith('http://') && !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(o))
+    .join(',');
   const edge = process.platform === 'win32' ? findEdge() : null;
   if (edge) {
     spawn(edge, [
       `--app=${url}`,
-      `--user-data-dir=${path.join(appDir, 'window')}`,
+      `--user-data-dir=${path.join(appDir, profile)}`,
       '--window-size=520,900',
       '--no-first-run',
       '--no-default-browser-check',
+      ...(trusted ? [`--unsafely-treat-insecure-origin-as-secure=${trusted}`] : []),
     ], { detached: true, stdio: 'ignore' }).unref();
   } else if (process.platform === 'win32') {
     spawn('cmd', ['/c', 'start', '""', url], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
@@ -215,11 +223,13 @@ async function choose(body, btn) {
     const r = await fetch('/choose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
-    msg.textContent = 'Opening Boxy…';
-    location.href = j.url;
+    msg.textContent = 'Opening Boxy… You can close this window.';
+    if (j.opened) { setTimeout(() => window.close(), 400); } else { location.href = j.url; }
   } catch (e) {
     msg.style.color = '#c0392b';
-    msg.textContent = e.message || 'Something went wrong.';
+    msg.textContent = e instanceof TypeError
+      ? 'Lost contact with Boxy.exe. Is its black window still open? Run Boxy.exe again.'
+      : (e.message || 'Something went wrong.');
     document.querySelectorAll('button').forEach(b => b.disabled = false);
   }
 }
@@ -247,14 +257,19 @@ function runSetup(opts = {}) {
           if (!server) return send(400, { error: "That doesn't look like an address." });
           if (!(await reachable(server))) return send(400, { error: `Can't reach Boxy at ${server}. Check the address and that the server is running.` });
           writeConfig({ mode: 'remote', server });
-          send(200, { url: server });
+          // Open the real Boxy window (with camera access for this server), then close setup.
+          openWindow(server);
+          send(200, { url: server, opened: !NO_WINDOW });
           srv.close();
           return resolve('remote');
         }
         if (body.mode === 'local') {
           writeConfig({ mode: 'local' });
           // Start the server before answering, so the window can go straight to it.
-          resolve(startLocalAfterSetup(() => send(200, { url: `http://localhost:${LOCAL_PORT}` }), (e) => send(500, { error: e.message })));
+          resolve(startLocalAfterSetup(() => {
+            openWindow(`http://localhost:${LOCAL_PORT}`);
+            send(200, { url: `http://localhost:${LOCAL_PORT}`, opened: !NO_WINDOW });
+          }, (e) => send(500, { error: e.message })));
           srv.close();
           return;
         }
@@ -264,8 +279,8 @@ function runSetup(opts = {}) {
     });
     srv.listen(0, '127.0.0.1', () => {
       const url = `http://127.0.0.1:${srv.address().port}/`;
-      console.log(`Boxy setup is open in a window. (${url})`);
-      openWindow(url);
+      console.log(`\n  Boxy setup is open in a window.\n  Keep this black window open until setup finishes.\n`);
+      openWindow(url, { profile: 'setup' });
     });
   });
 }

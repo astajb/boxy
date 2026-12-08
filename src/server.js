@@ -16,7 +16,10 @@ app.disable('x-powered-by');
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
 if (global.__BOXY_ASSET) {
   // Inside Boxy.exe the stylesheets are packed into the executable.
-  const types = { '/style.css': 'text/css', '/print.css': 'text/css', '/favicon.svg': 'image/svg+xml' };
+  const types = {
+    '/style.css': 'text/css', '/print.css': 'text/css', '/favicon.svg': 'image/svg+xml',
+    '/scan.js': 'application/javascript', '/vendor/jsQR.js': 'application/javascript',
+  };
   app.use((req, res, next) => {
     const type = types[req.path];
     const body = type && global.__BOXY_ASSET(req.path.slice(1));

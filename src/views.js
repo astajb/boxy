@@ -64,7 +64,9 @@ function who({ users, next }) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const subline = (t) => {
   const label = typeOf(t.type).label;
-  return t.type === 'asset' && (t.brand || t.model) ? `${label} · ${esc(t.brand || t.model)}` : label;
+  const bits = [t.type === 'asset' && (t.brand || t.model) ? `${label} · ${esc(t.brand || t.model)}` : label];
+  if (t.parent_name) bits.push(`in ${esc(t.parent_name)}`);
+  return bits.join(' · ');
 };
 const countLabel = (t) => (t.type === 'asset' ? plural(t.item_count, 'note', 'notes') : String(t.item_count));
 const badge = (t) => `<span class="code${t.type === 'asset' ? ' asset' : ''}">${t.code}</span>`;
@@ -206,12 +208,16 @@ function toteForm({ user, locations, tote, type }) {
         <label>Model<input name="model" value="${esc(tote?.model || '')}" placeholder="T460" maxlength="60"></label>
       </div>
       <label class="asset-only">Serial number<input name="serial" value="${esc(tote?.serial || '')}" maxlength="80" autocapitalize="characters" spellcheck="false"></label>
+      ${tote?.parent_code ? `
+      <div class="field"><span class="flabel">Location</span>
+        <span class="hint">Inside ${tote.parent_code} · ${esc(tote.parent_name)}${tote.location_name ? ` (${esc(tote.location_name)})` : ''}. <a class="ul" href="/t/${tote.code}/move">Move it</a> to change.</span>
+      </div>` : `
       <label>Location
         <select name="location_id" onchange="document.getElementById('newloc').hidden = this.value !== '__new'">
           ${locationOptions(locations, tote?.location_id)}
         </select>
       </label>
-      <label id="newloc" hidden>New location<input name="new_location" placeholder="Basement" maxlength="60"></label>
+      <label id="newloc" hidden>New location<input name="new_location" placeholder="Basement" maxlength="60"></label>`}
       ${editing ? '' : `
       <div class="field not-asset">
         <span class="flabel strong">Adding several <span class="tplural">${esc(t.plural.toLowerCase())}</span>?</span>
@@ -248,7 +254,7 @@ function toteForm({ user, locations, tote, type }) {
   });
 }
 
-function tote({ user, tote, items, qrSvg }) {
+function tote({ user, tote, items, qrSvg, children = [] }) {
   const next = `/t/${tote.code}`;
   const t = typeOf(tote.type);
   const isAsset = tote.type === 'asset';
@@ -261,6 +267,22 @@ function tote({ user, tote, items, qrSvg }) {
       <div class="kv"><span>Added</span><b>${fmtStamp(tote.created_at).split(',').slice(0, -1).join(',')}</b></div>
     </div>
     <div class="sec">Notes</div>` : '';
+  const inside = tote.parent_code ? `
+    <a class="inside" href="/t/${tote.parent_code}">
+      ${typeOf(tote.parent_type).icon}
+      <span class="in-main"><span class="in-lab">Inside</span><span class="in-v">${tote.parent_code} · ${esc(tote.parent_name)}</span></span>
+      ${tote.location_name ? `<span class="in-go">${esc(tote.location_name)} →</span>` : '<span class="in-go">→</span>'}
+    </a>` : '';
+  const moveBtn = user ? `<a class="btn ghost move-btn" href="/t/${tote.code}/move">Move…</a>` : '';
+  const kids = children.length ? `
+    <div class="sec">Inside this ${esc(t.label.toLowerCase())}</div>
+    ${children.map((c) => `
+      <a class="tote" href="/t/${c.code}">
+        ${badge(c)}
+        <span class="tn">${esc(c.name)}<small>${subline({ ...c, parent_name: null })}</small></span>
+        <span class="tc">›</span>
+      </a>`).join('')}
+    <div class="sec">${isAsset ? 'Notes' : 'Items'}</div>` : '';
   return layout({
     title: tote.name,
     user,
@@ -270,11 +292,14 @@ function tote({ user, tote, items, qrSvg }) {
       <div>
         <div class="kicker">#${tote.code}${tote.location_name ? ` · ${esc(tote.location_name)}` : ''} · ${t.label}</div>
         <h1 class="tight">${esc(tote.name)}</h1>
-        ${isAsset ? '' : `<p class="muted">${plural(items.length, ...noun)} · updated ${fmtStamp(tote.updated_at).split(',').slice(0, -1).join(',')}</p>`}
+        ${isAsset ? '' : `<p class="muted">${plural(items.length, ...noun)}${children.length ? ` · ${plural(children.length, 'thing', 'things')} inside` : ''} · updated ${fmtStamp(tote.updated_at).split(',').slice(0, -1).join(',')}</p>`}
       </div>
       <a class="mini-qr" href="/t/${tote.code}/label" title="Print label">${qrSvg}</a>
     </div>
+    ${inside}
+    ${isAsset ? moveBtn : ''}
     ${details}
+    ${kids}
     ${user ? `
     <form method="post" action="/t/${tote.code}/items" class="add-item">
       <input name="name" placeholder="${isAsset ? 'Add a note…' : 'Add an item…'}" maxlength="${isAsset ? 300 : 120}" autocomplete="off" required${isAsset ? '' : ' autofocus'}>
@@ -292,8 +317,61 @@ function tote({ user, tote, items, qrSvg }) {
     ${items.length ? '' : `<div class="empty">${isAsset ? 'No notes yet.' : 'Nothing in here yet.'}</div>`}
     <nav class="sub">
       <a href="/t/${tote.code}/label">Print label</a>
+      ${user && !isAsset ? `<a href="/t/${tote.code}/move">Move</a>` : ''}
       ${user ? `<a href="/t/${tote.code}/edit">Edit ${esc(t.label.toLowerCase())}</a>` : ''}
     </nav>`,
+  });
+}
+
+function movePage({ user, tote, parents, locations, error }) {
+  const t = typeOf(tote.type);
+  const opts = parents.map((p) => `<option value="${p.code}"${p.code === tote.parent_code ? ' selected' : ''}>${p.code} · ${esc(p.name)} (${esc(typeOf(p.type).label)}${p.location_name ? `, ${esc(p.location_name)}` : ''})</option>`).join('');
+  return layout({
+    title: `Move ${tote.name}`,
+    user,
+    back: { href: `/t/${tote.code}`, label: tote.name },
+    body: `
+    <h1>Move</h1>
+    <p class="muted">Where is the ${esc(tote.name)} now?</p>
+    ${error ? `<p class="note red">${esc(error)}</p>` : ''}
+    <form method="post" action="/t/${tote.code}/move" class="stack" id="move-form">
+      <button type="button" class="btn" id="scan-dest" hidden>Scan the tote, bin or box</button>
+      <label>Inside
+        <select name="parent" id="parent">
+          <option value="">Not inside anything</option>
+          ${opts}
+        </select>
+      </label>
+      <div id="where">
+        <label>Location
+          <select name="location_id" onchange="document.getElementById('newloc').hidden = this.value !== '__new'">
+            ${locationOptions(locations, tote.parent_code ? null : tote.place_id)}
+          </select>
+        </label>
+        <label id="newloc" hidden>New location<input name="new_location" placeholder="Basement" maxlength="60"></label>
+      </div>
+      <button class="btn">Save</button>
+    </form>
+    <script>
+    (() => {
+      const form = document.getElementById('move-form');
+      const parent = document.getElementById('parent');
+      const sync = () => { document.getElementById('where').hidden = !!parent.value; };
+      parent.addEventListener('change', sync); sync();
+      const scanBtn = document.getElementById('scan-dest');
+      const ready = () => {
+        if (!window.BoxyScan || !window.BoxyScan.available) return;
+        scanBtn.hidden = false;
+        scanBtn.onclick = () => window.BoxyScan.scan((code) => {
+          const input = document.createElement('input');
+          input.type = 'hidden'; input.name = 'scanned'; input.value = code;
+          form.appendChild(input);
+          form.submit();
+        }, 'Scan where it\\'s going');
+      };
+      if (document.readyState === 'complete') ready(); else window.addEventListener('load', ready);
+    })();
+    </script>`,
   });
 }
 
@@ -423,4 +501,4 @@ function notFound({ user, code }) {
   });
 }
 
-module.exports = { who, home, toteForm, tote, locations, search, labelPicker, bigLabel, sheet, notFound };
+module.exports = { who, home, toteForm, tote, movePage, locations, search, labelPicker, bigLabel, sheet, notFound };

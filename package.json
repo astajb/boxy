@@ -1,6 +1,6 @@
 {
   "name": "boxy",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Scan a tote. See what's inside. A dead-simple QR inventory for storage bins.",
   "main": "src/server.js",
   "type": "commonjs",

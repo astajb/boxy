@@ -2,11 +2,25 @@
 // Shown only where the browser allows camera access (localhost, HTTPS, or Boxy.exe).
 (() => {
   const btn = document.getElementById('scan-btn');
-  if (!btn) return;
-  const inAndroidApp = /BoxyApp\//.test(navigator.userAgent); // has its own native Scan button
-  const canUseCamera = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+  const inAndroidApp = /BoxyApp\//.test(navigator.userAgent); // has its own native scanner
+  const canUseCamera = !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  let onFound = null; // what to do with a scanned code; default opens it
+
+  // Other pages (like Move) can ask for a scan: BoxyScan.scan(code => ...).
+  window.BoxyScan = {
+    available: (inAndroidApp && !!(window.BoxyApp && window.BoxyApp.scan)) || canUseCamera,
+    scan(cb, title) {
+      if (inAndroidApp && window.BoxyApp && window.BoxyApp.scan) {
+        window.__boxyScanResult = (code) => { window.__boxyScanResult = null; cb(code); };
+        window.BoxyApp.scan();
+        return;
+      }
+      if (canUseCamera) open(cb, title);
+    },
+  };
+
   if (inAndroidApp || !canUseCamera) return;
-  btn.hidden = false;
+  if (btn) btn.hidden = false;
 
   let stream, raf, detector, overlay, video, canvas, ctx, cameras = [], camIndex = 0;
 
@@ -34,7 +48,7 @@
     overlay.innerHTML = `
       <video playsinline muted></video>
       <div class="scan-frame"></div>
-      <div class="scan-top"><span>Point at a Boxy label</span></div>
+      <div class="scan-top"><span class="scan-title">Point at a Boxy label</span></div>
       <div class="scan-msg" role="status"></div>
       <div class="scan-actions">
         <button type="button" class="scan-flip" hidden>Switch camera</button>
@@ -105,7 +119,7 @@
             say(`Found ${code}`);
             if (navigator.vibrate) navigator.vibrate(60);
             stopCamera();
-            location.href = '/t/' + code;
+            if (onFound) { const cb = onFound; close(); cb(code); } else { location.href = '/t/' + code; }
             return;
           }
           say("That's not a Boxy label.");
@@ -115,8 +129,10 @@
     });
   }
 
-  async function open() {
+  async function open(cb, title) {
+    onFound = typeof cb === 'function' ? cb : null;
     if (!overlay) build();
+    overlay.querySelector('.scan-title').textContent = title || 'Point at a Boxy label';
     overlay.hidden = false;
     document.body.classList.add('scanning');
     say('Starting camera…');
@@ -146,6 +162,6 @@
     document.body.classList.remove('scanning');
   }
 
-  btn.addEventListener('click', open);
+  if (btn) btn.addEventListener('click', () => open());
   window.addEventListener('pagehide', stopCamera);
 })();

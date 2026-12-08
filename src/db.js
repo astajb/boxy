@@ -50,6 +50,8 @@ for (const [col, def] of [
   ['brand', 'TEXT'],
   ['model', 'TEXT'],
   ['serial', 'TEXT'],
+  // v0.3.0: a thing can sit inside another (an asset in a tote, shelf bins in a container)
+  ['parent_id', 'INTEGER REFERENCES totes(id) ON DELETE SET NULL'],
 ]) {
   if (!toteCols.includes(col)) db.exec(`ALTER TABLE totes ADD COLUMN ${col} ${def}`);
 }
@@ -58,6 +60,28 @@ const TYPES = ['tote', 'bin', 'shelf_bin', 'box', 'container', 'asset'];
 const cleanType = (t) => (TYPES.includes(t) ? t : 'tote');
 
 const now = () => new Date().toISOString();
+
+// Every thing with its effective location: things inside another thing take the
+// location of the outermost one, so moving a tote moves everything in it.
+const WITH_PLACE = `
+  WITH RECURSIVE up(id, cur, depth) AS (
+    SELECT id, id, 0 FROM totes
+    UNION ALL
+    SELECT up.id, t.parent_id, up.depth + 1 FROM up JOIN totes t ON t.id = up.cur
+    WHERE t.parent_id IS NOT NULL AND up.depth < 25
+  ),
+  root AS (SELECT id, cur AS root_id FROM up u WHERE depth = (SELECT MAX(depth) FROM up u2 WHERE u2.id = u.id)),
+  placed AS (
+    SELECT t.*, r.location_id AS place_id, l.name AS location_name,
+           p.code AS parent_code, p.name AS parent_name, p.type AS parent_type,
+           (SELECT COUNT(*) FROM items i WHERE i.tote_id = t.id) AS item_count,
+           (SELECT COUNT(*) FROM totes c WHERE c.parent_id = t.id) AS child_count
+    FROM totes t
+    JOIN root ON root.id = t.id
+    JOIN totes r ON r.id = root.root_id
+    LEFT JOIN locations l ON l.id = r.location_id
+    LEFT JOIN totes p ON p.id = t.parent_id
+  )`;
 
 // Crockford base32 minus easily-confused characters: no I, L, O, U.
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -89,7 +113,8 @@ const q = {
   deleteUser: (id) => db.prepare('DELETE FROM users WHERE id = ?').run(id),
 
   locations: () =>
-    db.prepare(`SELECT l.*, (SELECT COUNT(*) FROM totes t WHERE t.location_id = l.id) AS tote_count
+    db.prepare(`${WITH_PLACE}
+                SELECT l.*, (SELECT COUNT(*) FROM placed p WHERE p.place_id = l.id) AS tote_count
                 FROM locations l ORDER BY l.name`).all(),
   addLocation: (name) =>
     db.prepare('INSERT INTO locations (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET name = name RETURNING *').get(name, now()),
@@ -97,16 +122,23 @@ const q = {
   deleteLocation: (id) => db.prepare('DELETE FROM locations WHERE id = ?').run(id),
 
   totes: (type) =>
-    db.prepare(`SELECT t.*, l.name AS location_name,
-                  (SELECT COUNT(*) FROM items i WHERE i.tote_id = t.id) AS item_count
-                FROM totes t LEFT JOIN locations l ON l.id = t.location_id
-                WHERE (? IS NULL OR t.type = ?)
-                ORDER BY l.name IS NULL, l.name, t.name`).all(type || null, type || null),
+    db.prepare(`${WITH_PLACE}
+                SELECT * FROM placed WHERE (? IS NULL OR type = ?)
+                ORDER BY location_name IS NULL, location_name, name`).all(type || null, type || null),
   typeCounts: () => db.prepare('SELECT type, COUNT(*) AS n FROM totes GROUP BY type').all(),
-  tote: (code) =>
-    db.prepare(`SELECT t.*, l.name AS location_name
-                FROM totes t LEFT JOIN locations l ON l.id = t.location_id
-                WHERE t.code = ?`).get(code),
+  tote: (code) => db.prepare(`${WITH_PLACE} SELECT * FROM placed WHERE code = ?`).get(code),
+  children: (id) => db.prepare(`${WITH_PLACE} SELECT * FROM placed WHERE parent_id = ? ORDER BY type = 'asset' DESC, name`).all(id),
+
+  // Things that can hold `id`: not assets, not itself, not anything already inside it.
+  possibleParents: (id) =>
+    db.prepare(`${WITH_PLACE},
+                inside(id) AS (SELECT id FROM totes WHERE parent_id = ? UNION SELECT t.id FROM totes t JOIN inside ON t.parent_id = inside.id)
+                SELECT * FROM placed WHERE type != 'asset' AND id != ? AND id NOT IN (SELECT id FROM inside)
+                ORDER BY location_name IS NULL, location_name, name`).all(id, id),
+
+  move: (id, { parentId, locationId }) =>
+    db.prepare('UPDATE totes SET parent_id = ?, location_id = ?, updated_at = ? WHERE id = ?')
+      .run(parentId || null, parentId ? null : locationId || null, now(), id),
   addTote: ({ name, type, locationId, userId, brand, model, serial }) => {
     const ts = now();
     const t = cleanType(type);
@@ -123,7 +155,15 @@ const q = {
       .run(name, t, a ? brand || null : null, a ? model || null : null, a ? serial || null : null, locationId || null, now(), id);
   },
   touchTote: (id) => db.prepare('UPDATE totes SET updated_at = ? WHERE id = ?').run(now(), id),
-  deleteTote: (id) => db.prepare('DELETE FROM totes WHERE id = ?').run(id),
+  // Deleting a container leaves what was inside it where the container was.
+  deleteTote: (id) => db.transaction(() => {
+    const gone = db.prepare(`${WITH_PLACE} SELECT parent_id, place_id FROM placed WHERE id = ?`).get(id);
+    if (gone) {
+      db.prepare('UPDATE totes SET parent_id = ?, location_id = ? WHERE parent_id = ?')
+        .run(gone.parent_id, gone.parent_id ? null : gone.place_id, id);
+    }
+    db.prepare('DELETE FROM totes WHERE id = ?').run(id);
+  })(),
 
   items: (toteId) =>
     db.prepare(`SELECT i.*, u.name AS user_name FROM items i
@@ -156,7 +196,7 @@ const COLS = {
   locations: 'id, name, created_at',
   totes: 'id, code, name, location_id, created_by, created_at, updated_at',
   // added in v0.2.0; optional in older backups
-  totes_v2: 'type, brand, model, serial',
+  totes_v2: 'type, brand, model, serial, parent_id',
   items: 'id, tote_id, name, added_by, added_at',
 };
 

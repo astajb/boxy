@@ -141,7 +141,10 @@ app.post('/totes', needUser, (req, res) => {
 });
 
 app.get('/t/:code', wrap(async (req, res) => {
-  res.send(v.tote({ user: req.user, tote: req.tote, items: q.items(req.tote.id), qrSvg: await qrSvg(req, req.tote.code) }));
+  res.send(v.tote({
+    user: req.user, tote: req.tote, items: q.items(req.tote.id), children: q.children(req.tote.id),
+    qrSvg: await qrSvg(req, req.tote.code),
+  }));
 }));
 
 app.post('/t/:code/items', needUser, (req, res) => {
@@ -159,12 +162,52 @@ app.post('/t/:code/items/:id/delete', needUser, (req, res) => {
   res.redirect(`/t/${req.tote.code}`);
 });
 
+// --- moving things into other things ---------------------------------------
+
+app.get('/t/:code/move', needUser, (req, res) => res.send(v.movePage({
+  user: req.user, tote: req.tote, parents: q.possibleParents(req.tote.id), locations: q.locations(),
+})));
+
+app.post('/t/:code/move', needUser, (req, res) => {
+  const t = req.tote;
+  const wanted = normalizeCode(req.body.scanned || req.body.parent || '');
+  const parents = q.possibleParents(t.id);
+  let parent = null;
+  if (wanted) {
+    parent = parents.find((p) => p.code === wanted);
+    if (!parent) {
+      const other = q.tote(wanted);
+      const why = !other ? `There's nothing with code ${wanted}.`
+        : other.id === t.id ? "That's this one's own label."
+        : other.type === 'asset' ? `${other.name} is an asset. Things go inside totes, bins and boxes.`
+        : `${other.name} is inside ${t.name}, so it can't hold it.`;
+      return res.status(400).send(v.movePage({ user: req.user, tote: t, parents, locations: q.locations(), error: why }));
+    }
+  }
+  const locationId = parent ? null : resolveLocation(req.body);
+  const before = `${t.parent_code || ''}|${t.parent_code ? '' : t.place_id || ''}`;
+  const after = `${parent ? parent.code : ''}|${parent ? '' : locationId || ''}`;
+  if (before !== after) {
+    q.move(t.id, { parentId: parent && parent.id, locationId });
+    const loc = !parent && locationId ? q.locations().find((l) => l.id === locationId) : null;
+    const note = parent ? `Moved into ${parent.code} · ${parent.name}`
+      : loc ? `Moved to ${loc.name}${t.parent_code ? ` (out of ${t.parent_code} · ${t.parent_name})` : ''}`
+      : t.parent_code ? `Taken out of ${t.parent_code} · ${t.parent_name}` : 'Location cleared';
+    q.addItem(t.id, note, req.user.id);
+  }
+  res.redirect(`/t/${t.code}`);
+});
+
 app.get('/t/:code/edit', needUser, (req, res) =>
   res.send(v.toteForm({ user: req.user, locations: q.locations(), tote: req.tote })));
 
 app.post('/t/:code/edit', needUser, (req, res) => {
   const name = clean(req.body.name, 80) || req.tote.name;
-  q.updateTote(req.tote.id, { name, locationId: resolveLocation(req.body), ...thingFields(req.body) });
+  const locationId = req.tote.parent_id ? null : resolveLocation(req.body);
+  const fields = thingFields(req.body);
+  // Something with things inside it can't become an asset.
+  if (fields.type === 'asset' && q.children(req.tote.id).length) fields.type = req.tote.type;
+  q.updateTote(req.tote.id, { name, locationId, ...fields });
   res.redirect(`/t/${req.tote.code}`);
 });
 

@@ -16,6 +16,7 @@ No accounts, no passwords, no categories, no custom fields. If you've bounced of
 - **QR labels**: print one big label per letter page, or a sheet of 6. They print from any normal printer.
 - **Storage types**: totes, bins, shelf bins, boxes and containers hold a list of items. Filter the Storage screen by type.
 - **Assets**: laptops, radios, tools. Each asset gets brand, model and serial number fields, plus a timestamped notes log ("new battery", "lent to a neighbor").
+- **Things inside things**: put an asset in a tote, or shelf bins in a container. Move something by scanning the label of where it's going. Locations follow the container, and every move is logged.
 - **Add several at once**: make 24 shelf bins in one go, numbered 1 to 24, and go straight to printing their labels.
 - **Locations**: group everything by where it lives (Basement, Garage, Attic).
 - **Item log**: every item is stamped with the date, time and who added it.

@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var progress: View? = null
     private var pendingUrl: String? = null
+    private var pendingJs: String? = null
     private var resumed = false
 
     private val prefs by lazy { getSharedPreferences("boxy", Context.MODE_PRIVATE) }
@@ -187,6 +188,34 @@ class MainActivity : Activity() {
 
     // ---- scanning ------------------------------------------------------------
 
+    /** Scan for a web page that asked (e.g. Move): hand the code back instead of navigating. */
+    private fun scanForPage() {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { found ->
+                val code = codeFrom(found.rawValue ?: "")
+                if (code == null) {
+                    Toast.makeText(this, "That's not a Boxy label.", Toast.LENGTH_SHORT).show()
+                } else {
+                    runJs("window.__boxyScanResult && window.__boxyScanResult('$code')")
+                }
+            }
+            .addOnFailureListener { e ->
+                Toast.makeText(this, "Scanner unavailable: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun runJs(js: String) {
+        if (resumed) web?.post { web?.evaluateJavascript(js, null) } else pendingJs = js
+    }
+
+    private fun codeFrom(raw: String): String? =
+        (Regex("/t/([0-9A-Za-z]{4})(?![0-9A-Za-z])").find(raw)?.groupValues?.get(1)
+            ?: raw.trim().takeIf { Regex("^[0-9A-Za-z]{4}$").matches(it) })?.uppercase()
+
     private fun scan() {
         val options = GmsBarcodeScannerOptions.Builder()
             .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
@@ -200,8 +229,7 @@ class MainActivity : Activity() {
     }
 
     private fun openScanned(raw: String) {
-        val code = Regex("/t/([0-9A-Za-z]{4})(?![0-9A-Za-z])").find(raw)?.groupValues?.get(1)
-            ?: raw.trim().takeIf { Regex("^[0-9A-Za-z]{4}$").matches(it) }
+        val code = codeFrom(raw)
         if (code == null) {
             Toast.makeText(this, "That's not a Boxy label.", Toast.LENGTH_SHORT).show()
             return
@@ -227,6 +255,10 @@ class MainActivity : Activity() {
         pendingUrl?.let { url ->
             pendingUrl = null
             web?.postDelayed({ web?.loadUrl(url) }, 150)
+        }
+        pendingJs?.let { js ->
+            pendingJs = null
+            web?.postDelayed({ web?.evaluateJavascript(js, null) }, 150)
         }
     }
 
@@ -326,6 +358,11 @@ class MainActivity : Activity() {
 
     /** Lets the web pages ask the app to print, since window.print() does nothing in a WebView. */
     private inner class Bridge {
+        @JavascriptInterface
+        fun scan() {
+            runOnUiThread { scanForPage() }
+        }
+
         @JavascriptInterface
         fun print() {
             runOnUiThread {

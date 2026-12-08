@@ -54,7 +54,7 @@ function who({ users, next }) {
   });
 }
 
-function home({ user, totes, locations, q }) {
+function home({ user, totes, locations, q, openData }) {
   const groups = new Map();
   for (const t of totes) {
     const key = t.location_name || 'No location';
@@ -83,9 +83,74 @@ function home({ user, totes, locations, q }) {
     <nav class="sub">
       <a href="/locations">Locations</a>
       <a href="/labels">Print labels</a>
+      <button type="button" onclick="document.getElementById('data').showModal()">Backup &amp; data</button>
     </nav>
-    <a class="fab" href="/totes/new">+ New tote</a>`,
+    <a class="fab" href="/totes/new">+ New tote</a>
+    ${dataModal(openData)}`,
   });
+}
+
+function dataModal(open) {
+  return `
+    <dialog id="data" class="modal"${open ? ' open' : ''}>
+      <div class="modal-head">
+        <h2>Backup &amp; data</h2>
+        <form method="dialog"><button class="x" aria-label="Close">×</button></form>
+      </div>
+
+      <section>
+        <h3>Back up</h3>
+        <p class="muted">Download everything (totes, items, locations, names) as one file.</p>
+        <a class="btn" href="/data/backup">Download backup</a>
+      </section>
+
+      <section>
+        <h3>Restore</h3>
+        <p class="muted">Replace everything here with a backup file. A safety copy of the current data is saved first.</p>
+        <label class="file">
+          <input type="file" id="restore-file" accept=".db,application/octet-stream">
+          <span id="restore-name">Choose a backup file…</span>
+        </label>
+        <button class="btn ghost" id="restore-btn" type="button" disabled>Restore</button>
+        <p class="note" id="restore-msg" role="status"></p>
+      </section>
+
+      <section class="danger-zone">
+        <h3>Purge</h3>
+        <p class="muted">Delete all totes, items and locations. A safety copy is saved first. Printed labels will stop working.</p>
+        <form method="post" action="/data/purge" class="stack">
+          <label class="row"><input type="checkbox" name="users"> Also remove all names</label>
+          <input name="confirm" placeholder="Type DELETE to confirm" autocomplete="off" pattern="[Dd][Ee][Ll][Ee][Tt][Ee]" required>
+          <button class="btn red">Purge data</button>
+        </form>
+      </section>
+    </dialog>
+    <script>
+    (() => {
+      const f = document.getElementById('restore-file');
+      const b = document.getElementById('restore-btn');
+      const m = document.getElementById('restore-msg');
+      f.addEventListener('change', () => {
+        document.getElementById('restore-name').textContent = f.files[0] ? f.files[0].name : 'Choose a backup file…';
+        b.disabled = !f.files[0];
+        m.textContent = '';
+      });
+      b.addEventListener('click', async () => {
+        if (!f.files[0]) return;
+        if (!confirm('Replace everything in Boxy with this backup?')) return;
+        b.disabled = true; m.textContent = 'Restoring…'; m.className = 'note';
+        try {
+          const r = await fetch('/data/restore', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f.files[0] });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.error || 'Restore failed.');
+          m.textContent = 'Restored ' + j.totes + ' totes and ' + j.items + ' items.';
+          setTimeout(() => location.href = '/', 1200);
+        } catch (e) {
+          m.textContent = e.message; m.className = 'note red'; b.disabled = false;
+        }
+      });
+    })();
+    </script>`;
 }
 
 function locationOptions(locations, selectedId) {

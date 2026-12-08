@@ -120,4 +120,80 @@ const q = {
   },
 };
 
-module.exports = { db, q, normalizeCode };
+// --- backup, restore, purge ------------------------------------------------
+
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const COLS = {
+  users: 'id, name, created_at',
+  locations: 'id, name, created_at',
+  totes: 'id, code, name, location_id, created_by, created_at, updated_at',
+  items: 'id, tote_id, name, added_by, added_at',
+};
+
+const stamp = () => new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+
+async function backupTo(file) {
+  await db.backup(file);
+  return file;
+}
+
+// Keep a safety copy before anything destructive. Keeps the newest 10.
+async function safetyCopy(reason) {
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const file = path.join(BACKUP_DIR, `before-${reason}-${stamp()}.db`);
+  await backupTo(file);
+  const old = fs.readdirSync(BACKUP_DIR).filter((f) => f.endsWith('.db')).sort().reverse().slice(10);
+  for (const f of old) fs.rmSync(path.join(BACKUP_DIR, f), { force: true });
+  return file;
+}
+
+function validateBackup(file) {
+  const head = Buffer.alloc(16);
+  const fd = fs.openSync(file, 'r');
+  fs.readSync(fd, head, 0, 16, 0);
+  fs.closeSync(fd);
+  if (head.toString('latin1') !== 'SQLite format 3\0') throw new Error("That file isn't a Boxy backup.");
+  const check = new Database(file, { readonly: true, fileMustExist: true });
+  try {
+    for (const [table, cols] of Object.entries(COLS)) {
+      check.prepare(`SELECT ${cols} FROM ${table} LIMIT 1`).all();
+    }
+    return {
+      totes: check.prepare('SELECT COUNT(*) AS n FROM totes').get().n,
+      items: check.prepare('SELECT COUNT(*) AS n FROM items').get().n,
+    };
+  } catch {
+    throw new Error("That file isn't a Boxy backup.");
+  } finally {
+    check.close();
+  }
+}
+
+function wipe(includeUsers) {
+  db.exec('DELETE FROM items; DELETE FROM totes; DELETE FROM locations;');
+  if (includeUsers) db.exec('DELETE FROM users;');
+}
+
+async function restoreFrom(file) {
+  const counts = validateBackup(file);
+  await safetyCopy('restore');
+  db.prepare('ATTACH DATABASE ? AS r').run(file);
+  try {
+    db.transaction(() => {
+      wipe(true);
+      for (const [table, cols] of Object.entries(COLS)) {
+        db.exec(`INSERT INTO main.${table} (${cols}) SELECT ${cols} FROM r.${table}`);
+      }
+    })();
+  } finally {
+    db.exec('DETACH DATABASE r');
+  }
+  return counts;
+}
+
+async function purge(includeUsers) {
+  await safetyCopy('purge');
+  db.transaction(() => wipe(includeUsers))();
+}
+
+module.exports = { db, q, normalizeCode, backupTo, restoreFrom, purge, DATA_DIR };

@@ -1,7 +1,9 @@
 const path = require('path');
 const express = require('express');
 const QRCode = require('qrcode');
-const { q, normalizeCode } = require('./db');
+const fs = require('fs');
+const os = require('os');
+const { q, normalizeCode, backupTo, restoreFrom, purge } = require('./db');
 const v = require('./views');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -88,7 +90,7 @@ app.post('/users', (req, res) => {
 
 app.get('/', (req, res) => {
   if (!req.user) return res.redirect('/who');
-  res.send(v.home({ user: req.user, totes: q.totes(), locations: q.locations() }));
+  res.send(v.home({ user: req.user, totes: q.totes(), locations: q.locations(), openData: req.query.data === '1' }));
 });
 
 app.get('/totes/new', needUser, (req, res) => res.send(v.toteForm({ user: req.user, locations: q.locations() })));
@@ -178,6 +180,37 @@ app.get('/search', (req, res) => {
   if (!term) return res.redirect('/');
   res.send(v.search({ user: req.user, q: term, results: q.search(term) }));
 });
+
+// --- backup, restore, purge ----------------------------------------------
+
+app.get('/data/backup', needUser, wrap(async (req, res) => {
+  const file = path.join(os.tmpdir(), `boxy-${process.pid}-${Date.now()}.db`);
+  await backupTo(file);
+  const day = new Date().toISOString().slice(0, 10);
+  res.download(file, `boxy-backup-${day}.db`, () => fs.rm(file, { force: true }, () => {}));
+}));
+
+app.post('/data/restore', needUser,
+  express.raw({ type: '*/*', limit: process.env.MAX_RESTORE_SIZE || '200mb' }),
+  wrap(async (req, res) => {
+    if (!req.body || !req.body.length) return res.status(400).json({ error: 'No file received.' });
+    const file = path.join(os.tmpdir(), `boxy-restore-${process.pid}-${Date.now()}.db`);
+    fs.writeFileSync(file, req.body);
+    try {
+      const counts = await restoreFrom(file);
+      res.json({ ok: true, ...counts });
+    } catch (e) {
+      res.status(400).json({ error: e.message || 'Restore failed.' });
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+  }));
+
+app.post('/data/purge', needUser, wrap(async (req, res) => {
+  if (String(req.body.confirm || '').trim().toUpperCase() !== 'DELETE') return res.redirect('/?data=1');
+  await purge(req.body.users === 'on');
+  res.redirect('/');
+}));
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 

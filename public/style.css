@@ -67,3 +67,24 @@ h1.tight{margin-top:2px}
 .stack label.check .tn{font-weight:600}
 .stack label.check .tc{font-weight:400}
 .stack input[type=checkbox]{-webkit-appearance:auto;appearance:auto;padding:0;border:0;border-radius:4px;width:20px;height:20px}
+.sub button{color:var(--mute);border-bottom:1px solid #ddd;font-weight:600;font-size:14px;padding:0;border-radius:0}
+.modal{border:0;border-radius:20px;padding:22px;width:min(480px,calc(100% - 28px));max-height:calc(100% - 40px);margin:auto;box-shadow:0 20px 60px rgba(0,0,0,.25);color:var(--ink)}
+.modal::backdrop{background:rgba(20,20,20,.45)}
+.modal[open]:not(:modal){position:fixed;inset:0;z-index:10}
+.modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.modal h2{font-size:22px;font-weight:700;letter-spacing:-.01em}
+.modal h3{font-size:15px;font-weight:700}
+.modal section{padding:16px 0;border-top:1px solid var(--line)}
+.modal-head + section{border-top:0;padding-top:6px}
+.modal .muted{margin:4px 0 12px;font-size:13.5px}
+.modal .btn{display:block;text-align:center}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid #d6d6d6;margin-top:10px}
+.btn.ghost:disabled{color:#bbb;border-color:#eee;cursor:default}
+.btn.red{background:var(--red)}
+.file{display:block;border:1px dashed #cfcfcf;border-radius:12px;padding:13px 14px;font-size:14.5px;color:var(--mute);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file input{display:none}
+.note{font-size:13.5px;margin-top:8px;color:var(--ink)}
+.note.red{color:var(--red)}
+.danger-zone h3{color:var(--red)}
+.stack .row{flex-direction:row;align-items:center;gap:10px;color:var(--ink);font-weight:500;font-size:14.5px}
+.stack .row input{width:18px;height:18px;padding:0;-webkit-appearance:auto;appearance:auto;accent-color:var(--ink)}

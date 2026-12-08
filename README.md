@@ -16,6 +16,7 @@ No accounts, no passwords, no categories, no custom fields. If you've bounced of
 - **Item log**: every item is stamped with the date, time and who added it.
 - **Search**: find which tote the tree skirt is in.
 - **Name-only users**: tap your name and start adding. Scanning a label works for anyone, no name needed to look.
+- **Backup & data**: download a full backup, restore one, or purge everything, all from the app. Boxy saves a safety copy before any restore or purge.
 - **One container, one SQLite file**: easy to run and easy to back up.
 
 ## Install (Docker)
@@ -69,7 +70,9 @@ Your data lives in the `boxy-data` volume and is kept across updates.
 
 ### Backups
 
-Everything is in one file, `boxy.db`, inside the volume. To copy it out:
+On the Totes screen, tap **Backup & data** to download a backup file, restore from one, or purge all data. Before any restore or purge, Boxy keeps a safety copy in `/data/backups` (the newest 10 are kept).
+
+Everything lives in one file, `boxy.db`, inside the volume. You can also copy it out from the server:
 
 ```sh
 docker cp boxy:/data/boxy.db ./boxy-backup.db

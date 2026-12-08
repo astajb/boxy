@@ -14,7 +14,18 @@ const app = express();
 app.set('trust proxy', true);
 app.disable('x-powered-by');
 app.use(express.urlencoded({ extended: false, limit: '20kb' }));
-app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' }));
+if (global.__BOXY_ASSET) {
+  // Inside Boxy.exe the stylesheets are packed into the executable.
+  const types = { '/style.css': 'text/css', '/print.css': 'text/css', '/favicon.svg': 'image/svg+xml' };
+  app.use((req, res, next) => {
+    const type = types[req.path];
+    const body = type && global.__BOXY_ASSET(req.path.slice(1));
+    if (!body) return next();
+    res.type(type).set('Cache-Control', 'public, max-age=3600').send(body);
+  });
+} else {
+  app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' }));
+}
 
 // --- helpers ---------------------------------------------------------------
 
@@ -219,4 +230,15 @@ app.use((err, req, res, next) => {
   res.status(500).send('Something went wrong.');
 });
 
-app.listen(PORT, () => console.log(`Boxy listening on :${PORT}${BASE_URL ? ` (QR base ${BASE_URL})` : ''}`));
+function start(port = PORT) {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, () => resolve(server));
+    server.on('error', reject);
+  });
+}
+
+if (require.main === module) {
+  start().then(() => console.log(`Boxy listening on :${PORT}${BASE_URL ? ` (QR base ${BASE_URL})` : ''}`));
+}
+
+module.exports = { app, start };

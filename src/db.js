@@ -6,7 +6,10 @@ const Database = require('better-sqlite3');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const db = new Database(path.join(DATA_DIR, 'boxy.db'));
+// Boxy.exe hands us the SQLite engine it unpacked; otherwise load it normally.
+const dbOptions = (extra = {}) => (global.__BOXY_SQLITE ? { nativeBinding: global.__BOXY_SQLITE, ...extra } : extra);
+
+const db = new Database(path.join(DATA_DIR, 'boxy.db'), dbOptions());
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
@@ -153,7 +156,7 @@ function validateBackup(file) {
   fs.readSync(fd, head, 0, 16, 0);
   fs.closeSync(fd);
   if (head.toString('latin1') !== 'SQLite format 3\0') throw new Error("That file isn't a Boxy backup.");
-  const check = new Database(file, { readonly: true, fileMustExist: true });
+  const check = new Database(file, dbOptions({ readonly: true, fileMustExist: true }));
   try {
     for (const [table, cols] of Object.entries(COLS)) {
       check.prepare(`SELECT ${cols} FROM ${table} LIMIT 1`).all();

@@ -78,6 +78,15 @@ Everything lives in one file, `boxy.db`, inside the volume. You can also copy it
 docker cp boxy:/data/boxy.db ./boxy-backup.db
 ```
 
+## Windows app
+
+`Boxy.exe` works two ways. Download it from the [Boxy for Windows release](https://github.com/astajb/boxy/releases/tag/desktop-latest) and double-click it, then pick one:
+
+- **Connect to my Boxy server**: opens a Boxy you already run (for example in Docker) in its own app window.
+- **Run Boxy on this PC**: runs the whole Boxy server on that computer, no Docker needed. Data is saved in a `boxy-data` folder next to `Boxy.exe`. When Windows asks about network access, allow it so phones on your Wi-Fi can scan labels. Keep the Boxy console window open while you use it.
+
+Run `Boxy.exe --setup` to switch. Windows SmartScreen will warn the first time because the app isn't code-signed: click **More info → Run anyway**.
+
 ## Android app
 
 There's a small Android app with a **Scan label** button that jumps straight to a tote.

@@ -1,0 +1,93 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'public/**', 'desktop/**', 'package*.json', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Bundle the launcher
+        run: npx --yes esbuild@0.24.0 desktop/launcher.js --bundle --platform=node --target=node22 --outfile=dist/boxy-launcher.js --log-level=warning
+
+      - name: Pack into a single executable
+        shell: pwsh
+        run: |
+          node --experimental-sea-config desktop/sea-config.json
+          node -e "require('fs').copyFileSync(process.execPath, 'dist/Boxy.exe')"
+
+          # node.exe ships signed; drop that signature before changing the file.
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+            Where-Object { $_.FullName -match 'x64' } | Select-Object -Last 1
+          if ($signtool) { & $signtool.FullName remove /s dist/Boxy.exe }
+
+          # Boxy icon and name instead of Node's.
+          npm install --no-save rcedit@4.0.1
+          $ver = (Get-Content package.json | ConvertFrom-Json).version
+          & node_modules/rcedit/bin/rcedit-x64.exe dist/Boxy.exe `
+            --set-icon desktop/boxy.ico `
+            --set-version-string ProductName "Boxy" `
+            --set-version-string FileDescription "Boxy - scan a tote, see what's inside" `
+            --set-version-string CompanyName "astajb" `
+            --set-version-string OriginalFilename "Boxy.exe" `
+            --set-version-string InternalName "Boxy" `
+            --set-file-version $ver `
+            --set-product-version $ver
+
+          npx --yes postject@1.0.0-alpha.6 dist/Boxy.exe NODE_SEA_BLOB dist/sea-prep.blob `
+            --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+
+      - name: Smoke test (run on this PC mode)
+        shell: pwsh
+        run: |
+          $env:BOXY_MODE = "local"
+          $env:BOXY_NO_WINDOW = "1"
+          $env:LOCALAPPDATA = "$PWD\smoke"
+          $p = Start-Process dist/Boxy.exe -PassThru -NoNewWindow
+          $ok = $false
+          for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
+            Start-Sleep -Seconds 1
+            try { $ok = (Invoke-WebRequest http://127.0.0.1:8892/healthz -UseBasicParsing).StatusCode -eq 200 } catch {}
+          }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw "Boxy.exe did not start" }
+          Write-Host "Boxy.exe started and answered /healthz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boxy-exe
+          path: dist/Boxy.exe
+
+      - name: Publish to the "Windows app" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: desktop-latest
+          name: Boxy for Windows (latest build)
+          prerelease: true
+          make_latest: false
+          files: dist/Boxy.exe
+          body: |
+            Latest Windows build of Boxy, made automatically from `main`.
+
+            **Run:** download `Boxy.exe` and double-click it. Windows SmartScreen will warn because the app isn't code-signed: click **More info → Run anyway**.
+
+            On first launch, choose:
+            - **Connect to my Boxy server** to open a Boxy you already run (for example in Docker), or
+            - **Run Boxy on this PC** to run everything locally, no Docker needed. Data is saved in a `boxy-data` folder next to `Boxy.exe`.
+
+            Run `Boxy.exe --setup` to choose again.

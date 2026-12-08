@@ -50,6 +50,9 @@ class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private var web: WebView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var progress: View? = null
+    private var pendingUrl: String? = null
+    private var resumed = false
 
     private val prefs by lazy { getSharedPreferences("boxy", Context.MODE_PRIVATE) }
     private var server: String?
@@ -142,6 +145,9 @@ class MainActivity : Activity() {
             setDownloadListener { url, ua, disposition, mime, _ -> download(url, ua, disposition, mime) }
         }
         web = wv
+        val bar0 = View(this).apply { setBackgroundColor(ink); visibility = View.INVISIBLE }
+        progress = bar0
+        col.addView(bar0, LinearLayout.LayoutParams(0, dp(2)))
         col.addView(wv, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         // Bottom bar with the Scan button.
@@ -191,7 +197,32 @@ class MainActivity : Activity() {
             return
         }
         // Always open on our own server, even if the label was printed with an older address.
-        web?.loadUrl("${server}/t/${code.uppercase()}")
+        // The scanner screen may still be closing, so load once we're back on screen.
+        open("${server}/t/${code.uppercase()}")
+    }
+
+    private fun open(url: String) {
+        if (resumed) {
+            web?.post { web?.loadUrl(url) }
+        } else {
+            pendingUrl = url
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        web?.onResume()
+        web?.resumeTimers()
+        pendingUrl?.let { url ->
+            pendingUrl = null
+            web?.postDelayed({ web?.loadUrl(url) }, 150)
+        }
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
     }
 
     // ---- web view plumbing ---------------------------------------------------
@@ -204,9 +235,16 @@ class MainActivity : Activity() {
             return true
         }
 
+        override fun onReceivedHttpError(view: WebView, req: WebResourceRequest, resp: android.webkit.WebResourceResponse) {
+            // Boxy's own 404 page is fine to show; only blank-bodied failures need help.
+            if (req.isForMainFrame && resp.statusCode >= 500) {
+                Toast.makeText(this@MainActivity, "Boxy server error (${resp.statusCode})", Toast.LENGTH_LONG).show()
+            }
+        }
+
         override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
             if (!req.isForMainFrame) return
-            val safe = server!!.replace("<", "&lt;")
+            val safe = server!!.replace("<", "&lt;") + "<br><small>" + err.description.toString().replace("<", "&lt;") + "</small>"
             view.loadDataWithBaseURL(null, """
                 <html><body style="font-family:sans-serif;padding:40px 28px;color:#141414">
                 <h2 style="margin:0 0 8px">Can't reach Boxy</h2>
@@ -218,6 +256,13 @@ class MainActivity : Activity() {
     }
 
     private inner class BoxyChrome : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            val p = progress ?: return
+            val parentWidth = (p.parent as? View)?.width ?: 0
+            p.layoutParams = p.layoutParams.apply { width = parentWidth * newProgress / 100 }
+            p.visibility = if (newProgress in 1..99) View.VISIBLE else View.INVISIBLE
+        }
+
         override fun onShowFileChooser(
             view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams
         ): Boolean {

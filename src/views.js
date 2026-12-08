@@ -1,4 +1,6 @@
 const TZ = process.env.TZ || undefined;
+// Changes every time the app starts, so browsers fetch fresh CSS after an update.
+const V = Date.now().toString(36);
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -20,7 +22,7 @@ function layout({ title, user, body, back }) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>${esc(title ? `${title} · Boxy` : 'Boxy')}</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v=${V}">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head><body>
 <main class="wrap">
@@ -294,7 +296,7 @@ function printPage({ title, body, back }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · Boxy</title>
-<link rel="stylesheet" href="/print.css">
+<link rel="stylesheet" href="/print.css?v=${V}">
 </head><body>
 <div class="toolbar">
   <a href="${esc(back)}">← Back</a>

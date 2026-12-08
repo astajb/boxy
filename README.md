@@ -1,0 +1,100 @@
+# Boxy
+
+**Scan a tote. See what's inside.**
+
+Boxy is a dead-simple, self-hosted inventory for storage totes and bins. Every tote gets a short code and a QR label. Scan the label with your phone and you land on that tote's page: a clean list of what's in it, with who added each item and when.
+
+No accounts, no passwords, no categories, no custom fields. If you've bounced off heavier home inventory apps, this is the opposite.
+
+![Boxy screenshots](docs/screenshots.png)
+
+## Features
+
+- **Short codes**: each tote gets a 4-character code like `RVT2`. Codes skip I, L, O and U so they're easy to read off a label. Each tote lives at `/t/RVT2`.
+- **QR labels**: print one big label per letter page, or a sheet of 6. They print from any normal printer.
+- **Locations**: group totes by where they live (Basement, Garage, Attic).
+- **Item log**: every item is stamped with the date, time and who added it.
+- **Search**: find which tote the tree skirt is in.
+- **Name-only users**: tap your name and start adding. Scanning a label works for anyone, no name needed to look.
+- **One container, one SQLite file**: easy to run and easy to back up.
+
+## Install (Docker)
+
+Create a `docker-compose.yml`:
+
+```yaml
+services:
+  boxy:
+    image: ghcr.io/astajb/boxy:latest
+    container_name: boxy
+    restart: unless-stopped
+    ports:
+      - "8892:3000"
+    environment:
+      - BASE_URL=http://192.168.1.50:8892   # the address your phone uses to reach Boxy
+      - TZ=America/New_York                 # time zone for item timestamps
+    volumes:
+      - boxy-data:/data
+
+volumes:
+  boxy-data:
+```
+
+Then run:
+
+```sh
+docker compose up -d
+```
+
+Open `http://<your-server>:8892`, add your name, and make your first tote.
+
+Using Portainer? Go to **Stacks → Add stack**, paste the compose file above into the web editor, and deploy.
+
+### Settings
+
+| Variable   | Default        | What it does |
+|------------|----------------|--------------|
+| `BASE_URL` | request host   | The address QR codes point to. **Set this**, or labels may point to the wrong place. Change it before printing labels. |
+| `TZ`       | UTC            | Time zone used to show when items were added. |
+| `PORT`     | `3000`         | Port inside the container. |
+| `DATA_DIR` | `/data`        | Where the SQLite database lives. |
+
+### Updating
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+Your data lives in the `boxy-data` volume and is kept across updates.
+
+### Backups
+
+Everything is in one file, `boxy.db`, inside the volume. To copy it out:
+
+```sh
+docker cp boxy:/data/boxy.db ./boxy-backup.db
+```
+
+## A note on security
+
+Boxy has no passwords by design. It's meant for your home network. If you expose it to the internet, put it behind something that handles sign-in, such as Cloudflare Access, Authelia, or a VPN like Tailscale or WireGuard.
+
+## Running without Docker
+
+Requires Node.js 20 or newer.
+
+```sh
+npm install
+BASE_URL=http://localhost:3000 npm start
+```
+
+## Roadmap
+
+- Label printer support (Zebra, Dymo) through CUPS
+- Photos on items
+- Move items between totes
+- CSV export
+
+## License
+
+MIT

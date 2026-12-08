@@ -1,0 +1,189 @@
+const path = require('path');
+const express = require('express');
+const QRCode = require('qrcode');
+const { q, normalizeCode } = require('./db');
+const v = require('./views');
+
+const PORT = Number(process.env.PORT) || 3000;
+const BASE_URL = (process.env.BASE_URL || '').replace(/\/+$/, '');
+const COOKIE = 'boxy_user';
+
+const app = express();
+app.set('trust proxy', true);
+app.disable('x-powered-by');
+app.use(express.urlencoded({ extended: false, limit: '20kb' }));
+app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' }));
+
+// --- helpers ---------------------------------------------------------------
+
+const clean = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+function readCookie(req, name) {
+  const m = (req.headers.cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(name + '='));
+  return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
+}
+
+function safeNext(n) {
+  return typeof n === 'string' && n.startsWith('/') && !n.startsWith('//') ? n : '/';
+}
+
+function baseUrl(req) {
+  return BASE_URL || `${req.protocol}://${req.get('host')}`;
+}
+
+async function qrSvg(req, code) {
+  return QRCode.toString(`${baseUrl(req)}/t/${code}`, { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
+}
+
+function resolveLocation(body) {
+  if (body.location_id === '__new') {
+    const name = clean(body.new_location, 60);
+    return name ? q.addLocation(name).id : null;
+  }
+  const id = Number(body.location_id);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+// Attach the current user (if any).
+app.use((req, res, next) => {
+  const id = Number(readCookie(req, COOKIE));
+  req.user = id ? q.user(id) || null : null;
+  next();
+});
+
+const needUser = (req, res, next) =>
+  req.user ? next() : res.redirect(`/who?next=${encodeURIComponent(req.originalUrl)}`);
+
+// Look up a tote by code, tolerant of lowercase and look-alike characters.
+app.param('code', (req, res, next, raw) => {
+  const code = normalizeCode(raw);
+  if (code !== raw) return res.redirect(301, req.originalUrl.replace(`/t/${raw}`, `/t/${code}`));
+  req.tote = q.tote(code);
+  if (!req.tote) return res.status(404).send(v.notFound({ user: req.user, code }));
+  next();
+});
+
+// --- users -----------------------------------------------------------------
+
+app.get('/who', (req, res) => res.send(v.who({ users: q.users(), next: req.query.next })));
+
+app.post('/who/:id', (req, res) => {
+  const user = q.user(Number(req.params.id));
+  if (!user) return res.redirect('/who');
+  res.cookie(COOKIE, String(user.id), { maxAge: 1000 * 60 * 60 * 24 * 400, httpOnly: true, sameSite: 'lax' });
+  res.redirect(safeNext(req.query.next));
+});
+
+app.post('/users', (req, res) => {
+  const name = clean(req.body.name, 40);
+  if (!name) return res.redirect('/who');
+  const user = q.addUser(name);
+  res.cookie(COOKIE, String(user.id), { maxAge: 1000 * 60 * 60 * 24 * 400, httpOnly: true, sameSite: 'lax' });
+  res.redirect(safeNext(req.query.next));
+});
+
+// --- totes -----------------------------------------------------------------
+
+app.get('/', (req, res) => {
+  if (!req.user) return res.redirect('/who');
+  res.send(v.home({ user: req.user, totes: q.totes(), locations: q.locations() }));
+});
+
+app.get('/totes/new', needUser, (req, res) => res.send(v.toteForm({ user: req.user, locations: q.locations() })));
+
+app.post('/totes', needUser, (req, res) => {
+  const name = clean(req.body.name, 80);
+  if (!name) return res.redirect('/totes/new');
+  const tote = q.addTote(name, resolveLocation(req.body), req.user.id);
+  res.redirect(`/t/${tote.code}`);
+});
+
+app.get('/t/:code', wrap(async (req, res) => {
+  res.send(v.tote({ user: req.user, tote: req.tote, items: q.items(req.tote.id), qrSvg: await qrSvg(req, req.tote.code) }));
+}));
+
+app.post('/t/:code/items', needUser, (req, res) => {
+  const name = clean(req.body.name, 120);
+  if (name) {
+    q.addItem(req.tote.id, name, req.user.id);
+    q.touchTote(req.tote.id);
+  }
+  res.redirect(`/t/${req.tote.code}`);
+});
+
+app.post('/t/:code/items/:id/delete', needUser, (req, res) => {
+  q.deleteItem(Number(req.params.id), req.tote.id);
+  q.touchTote(req.tote.id);
+  res.redirect(`/t/${req.tote.code}`);
+});
+
+app.get('/t/:code/edit', needUser, (req, res) =>
+  res.send(v.toteForm({ user: req.user, locations: q.locations(), tote: req.tote })));
+
+app.post('/t/:code/edit', needUser, (req, res) => {
+  const name = clean(req.body.name, 80) || req.tote.name;
+  q.updateTote(req.tote.id, name, resolveLocation(req.body));
+  res.redirect(`/t/${req.tote.code}`);
+});
+
+app.post('/t/:code/delete', needUser, (req, res) => {
+  q.deleteTote(req.tote.id);
+  res.redirect('/');
+});
+
+// --- labels ----------------------------------------------------------------
+
+app.get('/t/:code/label', wrap(async (req, res) => {
+  res.send(v.bigLabel({ tote: req.tote, qrSvg: await qrSvg(req, req.tote.code) }));
+}));
+
+app.get('/labels', (req, res) => res.send(v.labelPicker({ user: req.user, totes: q.totes() })));
+
+app.get('/labels/sheet', wrap(async (req, res) => {
+  const codes = [].concat(req.query.c || []).map(normalizeCode);
+  const totes = codes.map((c) => q.tote(c)).filter(Boolean);
+  if (!totes.length) return res.redirect('/labels');
+  const qrs = {};
+  for (const t of totes) qrs[t.code] = await qrSvg(req, t.code);
+  res.send(v.sheet({ totes, qrs }));
+}));
+
+// --- locations & search ----------------------------------------------------
+
+app.get('/locations', needUser, (req, res) => res.send(v.locations({ user: req.user, locations: q.locations() })));
+
+app.post('/locations', needUser, (req, res) => {
+  const name = clean(req.body.name, 60);
+  if (name) q.addLocation(name);
+  res.redirect('/locations');
+});
+
+app.post('/locations/:id', needUser, (req, res) => {
+  const name = clean(req.body.name, 60);
+  if (name) {
+    try { q.renameLocation(Number(req.params.id), name); } catch { /* duplicate name: ignore */ }
+  }
+  res.redirect('/locations');
+});
+
+app.post('/locations/:id/delete', needUser, (req, res) => {
+  q.deleteLocation(Number(req.params.id));
+  res.redirect('/locations');
+});
+
+app.get('/search', (req, res) => {
+  const term = clean(req.query.q, 80);
+  if (!term) return res.redirect('/');
+  res.send(v.search({ user: req.user, q: term, results: q.search(term) }));
+});
+
+app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).send('Something went wrong.');
+});
+
+app.listen(PORT, () => console.log(`Boxy listening on :${PORT}${BASE_URL ? ` (QR base ${BASE_URL})` : ''}`));

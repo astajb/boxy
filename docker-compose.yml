@@ -1,0 +1,17 @@
+services:
+  boxy:
+    image: ghcr.io/astajb/boxy:latest
+    container_name: boxy
+    restart: unless-stopped
+    ports:
+      - "8892:3000"
+    environment:
+      # The address people's phones use to reach Boxy. QR codes point here.
+      - BASE_URL=http://192.168.0.2:8892
+      # Time zone for item timestamps.
+      - TZ=America/New_York
+    volumes:
+      - boxy-data:/data
+
+volumes:
+  boxy-data:

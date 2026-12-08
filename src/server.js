@@ -3,7 +3,7 @@ const express = require('express');
 const QRCode = require('qrcode');
 const fs = require('fs');
 const os = require('os');
-const { q, normalizeCode, backupTo, restoreFrom, purge } = require('./db');
+const { q, normalizeCode, backupTo, restoreFrom, purge, TYPES } = require('./db');
 const v = require('./views');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -104,16 +104,40 @@ app.post('/users', (req, res) => {
 
 app.get('/', (req, res) => {
   if (!req.user) return res.redirect('/who');
-  res.send(v.home({ user: req.user, totes: q.totes(), locations: q.locations(), openData: req.query.data === '1' }));
+  const type = TYPES.includes(req.query.type) ? req.query.type : null;
+  res.send(v.home({
+    user: req.user, totes: q.totes(type), locations: q.locations(), type,
+    counts: q.typeCounts(), openData: req.query.data === '1',
+  }));
 });
 
-app.get('/totes/new', needUser, (req, res) => res.send(v.toteForm({ user: req.user, locations: q.locations() })));
+app.get('/totes/new', needUser, (req, res) => res.send(v.toteForm({
+  user: req.user, locations: q.locations(), type: TYPES.includes(req.query.type) ? req.query.type : 'tote',
+})));
+
+const thingFields = (body) => ({
+  type: TYPES.includes(body.type) ? body.type : 'tote',
+  brand: clean(body.brand, 60),
+  model: clean(body.model, 60),
+  serial: clean(body.serial, 80),
+});
 
 app.post('/totes', needUser, (req, res) => {
   const name = clean(req.body.name, 80);
   if (!name) return res.redirect('/totes/new');
-  const tote = q.addTote(name, resolveLocation(req.body), req.user.id);
-  res.redirect(`/t/${tote.code}`);
+  const fields = thingFields(req.body);
+  const locationId = resolveLocation(req.body);
+  const qty = fields.type === 'asset' ? 1 : Math.min(50, Math.max(1, parseInt(req.body.qty, 10) || 1));
+  if (qty === 1) {
+    const t = q.addTote({ name, locationId, userId: req.user.id, ...fields });
+    return res.redirect(`/t/${t.code}`);
+  }
+  // Several at once: number them and go straight to printing their labels.
+  const codes = [];
+  for (let i = 1; i <= qty; i++) {
+    codes.push(q.addTote({ name: `${name} ${i}`.slice(0, 80), locationId, userId: req.user.id, ...fields }).code);
+  }
+  res.redirect(`/labels?pre=${codes.join(',')}`);
 });
 
 app.get('/t/:code', wrap(async (req, res) => {
@@ -140,7 +164,7 @@ app.get('/t/:code/edit', needUser, (req, res) =>
 
 app.post('/t/:code/edit', needUser, (req, res) => {
   const name = clean(req.body.name, 80) || req.tote.name;
-  q.updateTote(req.tote.id, name, resolveLocation(req.body));
+  q.updateTote(req.tote.id, { name, locationId: resolveLocation(req.body), ...thingFields(req.body) });
   res.redirect(`/t/${req.tote.code}`);
 });
 
@@ -155,7 +179,9 @@ app.get('/t/:code/label', wrap(async (req, res) => {
   res.send(v.bigLabel({ tote: req.tote, qrSvg: await qrSvg(req, req.tote.code) }));
 }));
 
-app.get('/labels', (req, res) => res.send(v.labelPicker({ user: req.user, totes: q.totes() })));
+app.get('/labels', (req, res) => res.send(v.labelPicker({
+  user: req.user, totes: q.totes(), pre: String(req.query.pre || '').split(',').map(normalizeCode).filter(Boolean),
+})));
 
 app.get('/labels/sheet', wrap(async (req, res) => {
   const codes = [].concat(req.query.c || []).map(normalizeCode);

@@ -1,6 +1,6 @@
 {
   "name": "boxy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Scan a tote. See what's inside. A dead-simple QR inventory for storage bins.",
   "main": "src/server.js",
   "type": "commonjs",
@@ -9,7 +9,9 @@
     "dev": "node --watch src/server.js"
   },
   "license": "MIT",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "better-sqlite3": "^11.7.0",
     "express": "^4.21.2",

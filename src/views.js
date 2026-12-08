@@ -1,3 +1,4 @@
+const { TYPES, typeOf } = require('./types');
 const TZ = process.env.TZ || undefined;
 // Changes every time the app starts, so browsers fetch fresh CSS after an update.
 const V = Date.now().toString(36);
@@ -60,38 +61,54 @@ function who({ users, next }) {
   });
 }
 
-function home({ user, totes, locations, q, openData }) {
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const subline = (t) => {
+  const label = typeOf(t.type).label;
+  return t.type === 'asset' && (t.brand || t.model) ? `${label} · ${esc(t.brand || t.model)}` : label;
+};
+const countLabel = (t) => (t.type === 'asset' ? plural(t.item_count, 'note', 'notes') : String(t.item_count));
+const badge = (t) => `<span class="code${t.type === 'asset' ? ' asset' : ''}">${t.code}</span>`;
+
+function home({ user, totes, locations, q, openData, type, counts }) {
   const groups = new Map();
   for (const t of totes) {
     const key = t.location_name || 'No location';
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(t);
   }
+  const total = counts.reduce((n, c) => n + c.n, 0);
+  const has = new Set(counts.map((c) => c.type));
+  const chips = [`<a class="f${!type ? ' on' : ''}" href="/">All</a>`]
+    .concat(Object.entries(TYPES).filter(([k]) => has.has(k) || k === type)
+      .map(([k, t]) => `<a class="f${type === k ? ' on' : ''}" href="/?type=${k}">${t.plural}</a>`));
   const list = totes.length
     ? [...groups].map(([loc, ts]) => `
       <div class="loc"><span>${esc(loc)}</span><span>${ts.length}</span></div>
       ${ts.map((t) => `
         <a class="tote" href="/t/${t.code}">
-          <span class="code">${t.code}</span>
-          <span class="tn">${esc(t.name)}</span>
-          <span class="tc">${t.item_count}</span>
+          ${badge(t)}
+          <span class="tn">${esc(t.name)}<small>${subline(t)}</small></span>
+          <span class="tc">${countLabel(t)}</span>
         </a>`).join('')}`).join('')
-    : `<div class="empty">No totes yet.<br>Make your first one below.</div>`;
+    : total
+      ? `<div class="empty">No ${esc(typeOf(type).plural.toLowerCase())} yet.</div>`
+      : `<div class="empty">Nothing here yet.<br>Add your first tote, bin or asset below.</div>`;
 
   return layout({
-    title: 'Totes',
+    title: 'Storage',
     user,
     body: `
-    <h1>Totes</h1>
-    <p class="muted">${totes.length} tote${totes.length === 1 ? '' : 's'} · ${locations.length} location${locations.length === 1 ? '' : 's'}</p>
-    <form class="search" action="/search"><input name="q" value="${esc(q || '')}" placeholder="Find an item or tote…" autocomplete="off"></form>
+    <h1>Storage</h1>
+    <p class="muted">${plural(total, 'thing', 'things')} · ${plural(locations.length, 'location', 'locations')}</p>
+    <form class="search" action="/search"><input name="q" value="${esc(q || '')}" placeholder="Find an item, tote or asset…" autocomplete="off"></form>
+    ${has.size > 1 || type ? `<nav class="filters">${chips.join('')}</nav>` : ''}
     ${list}
     <nav class="sub">
       <a href="/locations">Locations</a>
       <a href="/labels">Print labels</a>
       <button type="button" onclick="document.getElementById('data').showModal()">Backup &amp; data</button>
     </nav>
-    <a class="fab" href="/totes/new">+ New tote</a>
+    <a class="fab" href="/totes/new${type ? `?type=${type}` : ''}">+ Add</a>
     ${dataModal(openData)}`,
   });
 }
@@ -165,53 +182,105 @@ function locationOptions(locations, selectedId) {
     `<option value="__new">+ New location…</option>`;
 }
 
-function toteForm({ user, locations, tote }) {
+function toteForm({ user, locations, tote, type }) {
   const editing = !!tote;
+  const current = tote?.type || type || 'tote';
+  const t = typeOf(current);
+  const tiles = Object.entries(TYPES).map(([k, ty]) => `
+        <label class="ty">
+          <input type="radio" name="type" value="${k}"${k === current ? ' checked' : ''}>
+          <span>${ty.icon}<b>${ty.label}</b></span>
+        </label>`).join('');
   return layout({
-    title: editing ? 'Edit tote' : 'New tote',
+    title: editing ? `Edit ${t.label.toLowerCase()}` : 'Add',
     user,
-    back: editing ? { href: `/t/${tote.code}`, label: `Tote ${tote.code}` } : { href: '/', label: 'Totes' },
+    back: editing ? { href: `/t/${tote.code}`, label: `${t.label} ${tote.code}` } : { href: '/', label: 'Storage' },
     body: `
-    <h1>${editing ? 'Edit tote' : 'New tote'}</h1>
-    <p class="muted">${editing ? `Code ${tote.code} stays the same, so printed labels keep working.` : 'A short code and QR label are made for you.'}</p>
-    <form method="post" action="${editing ? `/t/${tote.code}/edit` : '/totes'}" class="stack">
-      <label>Name<input name="name" value="${esc(tote?.name || '')}" placeholder="Christmas Decor" maxlength="80" required autofocus></label>
+    <h1>${editing ? `Edit ${esc(t.label.toLowerCase())}` : 'Add'}</h1>
+    <p class="muted">${editing ? `Code ${tote.code} stays the same, so printed labels keep working.` : 'Pick what it is. It gets a code and a label.'}</p>
+    <form method="post" action="${editing ? `/t/${tote.code}/edit` : '/totes'}" class="stack" id="thing-form">
+      <div class="field"><span class="flabel">Type</span><div class="types">${tiles}</div></div>
+      <label>Name<input name="name" value="${esc(tote?.name || '')}" placeholder="Christmas Decor" maxlength="80" required${editing ? '' : ' autofocus'}></label>
+      <div class="asset-only two">
+        <label>Brand<input name="brand" value="${esc(tote?.brand || '')}" placeholder="Lenovo" maxlength="60"></label>
+        <label>Model<input name="model" value="${esc(tote?.model || '')}" placeholder="T460" maxlength="60"></label>
+      </div>
+      <label class="asset-only">Serial number<input name="serial" value="${esc(tote?.serial || '')}" maxlength="80" autocapitalize="characters" spellcheck="false"></label>
       <label>Location
         <select name="location_id" onchange="document.getElementById('newloc').hidden = this.value !== '__new'">
           ${locationOptions(locations, tote?.location_id)}
         </select>
       </label>
       <label id="newloc" hidden>New location<input name="new_location" placeholder="Basement" maxlength="60"></label>
-      <button class="btn">${editing ? 'Save' : 'Create tote'}</button>
+      ${editing ? '' : `
+      <div class="field not-asset">
+        <span class="flabel strong">Adding several <span class="tplural">${esc(t.plural.toLowerCase())}</span>?</span>
+        <span class="hint">Make several at once, each with its own code and label. They're numbered 1, 2, 3…</span>
+        <input class="qty" name="qty" type="number" min="1" max="50" value="1" inputmode="numeric">
+      </div>`}
+      <button class="btn" id="submit">${editing ? 'Save' : `Create ${esc(t.label.toLowerCase())}`}</button>
     </form>
     ${editing ? `
-    <form method="post" action="/t/${tote.code}/delete" class="danger" onsubmit="return confirm('Delete tote ${tote.code} and everything listed in it?')">
-      <button class="link red">Delete this tote</button>
-    </form>` : ''}`,
+    <form method="post" action="/t/${tote.code}/delete" class="danger" onsubmit="return confirm('Delete ${esc(t.label.toLowerCase())} ${tote.code} and everything listed in it?')">
+      <button class="link red">Delete this ${esc(t.label.toLowerCase())}</button>
+    </form>` : ''}
+    <script>
+    (() => {
+      const TYPES = ${JSON.stringify(Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, { label: v.label, plural: v.plural }])))};
+      const form = document.getElementById('thing-form');
+      const editing = ${editing ? 'true' : 'false'};
+      const sync = () => {
+        const k = form.querySelector('input[name=type]:checked').value;
+        const isAsset = k === 'asset';
+        form.querySelectorAll('.asset-only').forEach((el) => el.hidden = !isAsset);
+        form.querySelectorAll('.not-asset').forEach((el) => el.hidden = isAsset);
+        const p = form.querySelector('.tplural'); if (p) p.textContent = TYPES[k].plural.toLowerCase();
+        if (!editing) {
+          const n = +(form.qty && form.qty.value) || 1;
+          document.getElementById('submit').textContent = 'Create ' + (n > 1 && !isAsset ? n + ' ' + TYPES[k].plural.toLowerCase() : TYPES[k].label.toLowerCase());
+        }
+      };
+      form.addEventListener('change', sync);
+      form.addEventListener('input', sync);
+      sync();
+    })();
+    </script>`,
   });
 }
 
 function tote({ user, tote, items, qrSvg }) {
   const next = `/t/${tote.code}`;
+  const t = typeOf(tote.type);
+  const isAsset = tote.type === 'asset';
+  const noun = isAsset ? ['note', 'notes'] : ['item', 'items'];
+  const details = isAsset ? `
+    <div class="card">
+      ${tote.brand ? `<div class="kv"><span>Brand</span><b>${esc(tote.brand)}</b></div>` : ''}
+      ${tote.model ? `<div class="kv"><span>Model</span><b>${esc(tote.model)}</b></div>` : ''}
+      ${tote.serial ? `<div class="kv"><span>Serial</span><b class="mono">${esc(tote.serial)}</b></div>` : ''}
+      <div class="kv"><span>Added</span><b>${fmtStamp(tote.created_at).split(',').slice(0, -1).join(',')}</b></div>
+    </div>
+    <div class="sec">Notes</div>` : '';
   return layout({
     title: tote.name,
     user,
-    back: { href: '/', label: 'Totes' },
+    back: { href: '/', label: 'Storage' },
     body: `
     <div class="tote-head">
       <div>
-        <div class="kicker">#${tote.code}${tote.location_name ? ` · ${esc(tote.location_name)}` : ''}</div>
+        <div class="kicker">#${tote.code}${tote.location_name ? ` · ${esc(tote.location_name)}` : ''} · ${t.label}</div>
         <h1 class="tight">${esc(tote.name)}</h1>
-        <p class="muted">${items.length} item${items.length === 1 ? '' : 's'} · updated ${fmtStamp(tote.updated_at).split(',').slice(0, -1).join(',')}</p>
+        ${isAsset ? '' : `<p class="muted">${plural(items.length, ...noun)} · updated ${fmtStamp(tote.updated_at).split(',').slice(0, -1).join(',')}</p>`}
       </div>
       <a class="mini-qr" href="/t/${tote.code}/label" title="Print label">${qrSvg}</a>
     </div>
+    ${details}
     ${user ? `
     <form method="post" action="/t/${tote.code}/items" class="add-item">
-      <input name="name" placeholder="Add an item…" maxlength="120" autocomplete="off" required autofocus>
+      <input name="name" placeholder="${isAsset ? 'Add a note…' : 'Add an item…'}" maxlength="${isAsset ? 300 : 120}" autocomplete="off" required${isAsset ? '' : ' autofocus'}>
       <button>Add</button>
     </form>` : `
-    <a class="add-item prompt" href="/who?next=${encodeURIComponent(next)}">Pick your name to add items →</a>`}
+    <a class="add-item prompt" href="/who?next=${encodeURIComponent(next)}">Pick your name to add ${noun[1]} →</a>`}
     <ul class="items">
       ${items.map((i) => `
       <li>
@@ -220,10 +289,10 @@ function tote({ user, tote, items, qrSvg }) {
         ${user ? `<form method="post" action="/t/${tote.code}/items/${i.id}/delete"><button class="x" title="Remove">×</button></form>` : ''}
       </li>`).join('')}
     </ul>
-    ${items.length ? '' : `<div class="empty">Nothing in here yet.</div>`}
+    ${items.length ? '' : `<div class="empty">${isAsset ? 'No notes yet.' : 'Nothing in here yet.'}</div>`}
     <nav class="sub">
       <a href="/t/${tote.code}/label">Print label</a>
-      ${user ? `<a href="/t/${tote.code}/edit">Edit tote</a>` : ''}
+      ${user ? `<a href="/t/${tote.code}/edit">Edit ${esc(t.label.toLowerCase())}</a>` : ''}
     </nav>`,
   });
 }
@@ -232,10 +301,10 @@ function locations({ user, locations }) {
   return layout({
     title: 'Locations',
     user,
-    back: { href: '/', label: 'Totes' },
+    back: { href: '/', label: 'Storage' },
     body: `
     <h1>Locations</h1>
-    <p class="muted">Where your totes live.</p>
+    <p class="muted">Where your things live.</p>
     <ul class="rows">
       ${locations.map((l) => `
       <li>
@@ -258,38 +327,39 @@ function search({ user, q, results }) {
   return layout({
     title: 'Search',
     user,
-    back: { href: '/', label: 'Totes' },
+    back: { href: '/', label: 'Storage' },
     body: `
-    <form class="search" action="/search"><input name="q" value="${esc(q)}" placeholder="Find an item or tote…" autocomplete="off" autofocus></form>
+    <form class="search" action="/search"><input name="q" value="${esc(q)}" placeholder="Find an item, tote or asset…" autocomplete="off" autofocus></form>
     <p class="muted">${results.length} result${results.length === 1 ? '' : 's'}</p>
     ${results.map((r) => `
       <a class="tote" href="/t/${r.code}">
-        <span class="code">${r.code}</span>
-        <span class="tn">${r.item_name ? `${esc(r.item_name)}<small>in ${esc(r.tote_name)}</small>` : esc(r.tote_name)}</span>
+        ${badge(r)}
+        <span class="tn">${r.item_name ? `${esc(r.item_name)}<small>in ${esc(r.tote_name)}</small>` : `${esc(r.tote_name)}<small>${typeOf(r.type).label}</small>`}</span>
         <span class="tc">${esc(r.location_name || '')}</span>
       </a>`).join('')}`,
   });
 }
 
-function labelPicker({ user, totes }) {
+function labelPicker({ user, totes, pre = [] }) {
+  const picked = new Set(pre);
   return layout({
     title: 'Print labels',
     user,
-    back: { href: '/', label: 'Totes' },
+    back: { href: '/', label: 'Storage' },
     body: `
     <h1>Print labels</h1>
-    <p class="muted">Pick totes for a letter sheet of 6. Or print one big label from any tote's page.</p>
+    <p class="muted">Pick what to print on a letter sheet of 6. Or print one big label from any page.</p>
     <form action="/labels/sheet" class="stack">
       <div class="checks">
         ${totes.map((t) => `
         <label class="tote check">
-          <input type="checkbox" name="c" value="${t.code}">
-          <span class="code">${t.code}</span>
-          <span class="tn">${esc(t.name)}</span>
+          <input type="checkbox" name="c" value="${t.code}"${picked.has(t.code) ? ' checked' : ''}>
+          ${badge(t)}
+          <span class="tn">${esc(t.name)}<small>${subline(t)}</small></span>
           <span class="tc">${esc(t.location_name || '')}</span>
         </label>`).join('')}
       </div>
-      ${totes.length ? `<button class="btn">Make sheet</button>` : `<div class="empty">No totes yet.</div>`}
+      ${totes.length ? `<button class="btn">Make sheet</button>` : `<div class="empty">Nothing to label yet.</div>`}
     </form>`,
   });
 }
@@ -320,7 +390,7 @@ function bigLabel({ tote, qrSvg }) {
         <div class="qr">${qrSvg}</div>
         <div class="code">${tote.code}</div>
         <div class="name">${esc(tote.name)}</div>
-        ${tote.location_name ? `<div class="where">${esc(tote.location_name)}</div>` : ''}
+        <div class="where">${[tote.location_name, typeOf(tote.type).label].filter(Boolean).map(esc).join(' · ')}</div>
       </div>
     </section>`,
   });
@@ -348,8 +418,8 @@ function notFound({ user, code }) {
   return layout({
     title: 'Not found',
     user,
-    back: { href: '/', label: 'Totes' },
-    body: `<h1>No tote ${esc(code || '')}</h1><p class="muted">That code isn't in this Boxy. It may have been deleted.</p>`,
+    back: { href: '/', label: 'Storage' },
+    body: `<h1>Nothing at ${esc(code || '')}</h1><p class="muted">That code isn't in this Boxy. It may have been deleted.</p>`,
   });
 }
 

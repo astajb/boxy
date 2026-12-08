@@ -43,6 +43,20 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_items_tote ON items(tote_id);
 `);
 
+// v0.2.0: every tote became a "thing" with a type; assets also get brand/model/serial.
+const toteCols = db.prepare('PRAGMA table_info(totes)').all().map((c) => c.name);
+for (const [col, def] of [
+  ['type', "TEXT NOT NULL DEFAULT 'tote'"],
+  ['brand', 'TEXT'],
+  ['model', 'TEXT'],
+  ['serial', 'TEXT'],
+]) {
+  if (!toteCols.includes(col)) db.exec(`ALTER TABLE totes ADD COLUMN ${col} ${def}`);
+}
+
+const TYPES = ['tote', 'bin', 'shelf_bin', 'box', 'container', 'asset'];
+const cleanType = (t) => (TYPES.includes(t) ? t : 'tote');
+
 const now = () => new Date().toISOString();
 
 // Crockford base32 minus easily-confused characters: no I, L, O, U.
@@ -82,22 +96,32 @@ const q = {
   renameLocation: (id, name) => db.prepare('UPDATE locations SET name = ? WHERE id = ?').run(name, id),
   deleteLocation: (id) => db.prepare('DELETE FROM locations WHERE id = ?').run(id),
 
-  totes: () =>
+  totes: (type) =>
     db.prepare(`SELECT t.*, l.name AS location_name,
                   (SELECT COUNT(*) FROM items i WHERE i.tote_id = t.id) AS item_count
                 FROM totes t LEFT JOIN locations l ON l.id = t.location_id
-                ORDER BY l.name IS NULL, l.name, t.name`).all(),
+                WHERE (? IS NULL OR t.type = ?)
+                ORDER BY l.name IS NULL, l.name, t.name`).all(type || null, type || null),
+  typeCounts: () => db.prepare('SELECT type, COUNT(*) AS n FROM totes GROUP BY type').all(),
   tote: (code) =>
     db.prepare(`SELECT t.*, l.name AS location_name
                 FROM totes t LEFT JOIN locations l ON l.id = t.location_id
                 WHERE t.code = ?`).get(code),
-  addTote: (name, locationId, userId) => {
+  addTote: ({ name, type, locationId, userId, brand, model, serial }) => {
     const ts = now();
-    return db.prepare(`INSERT INTO totes (code, name, location_id, created_by, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?) RETURNING *`).get(newCode(), name, locationId || null, userId || null, ts, ts);
+    const t = cleanType(type);
+    const a = t === 'asset';
+    return db.prepare(`INSERT INTO totes (code, name, type, brand, model, serial, location_id, created_by, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+      .get(newCode(), name, t, a ? brand || null : null, a ? model || null : null, a ? serial || null : null,
+        locationId || null, userId || null, ts, ts);
   },
-  updateTote: (id, name, locationId) =>
-    db.prepare('UPDATE totes SET name = ?, location_id = ?, updated_at = ? WHERE id = ?').run(name, locationId || null, now(), id),
+  updateTote: (id, { name, type, locationId, brand, model, serial }) => {
+    const t = cleanType(type);
+    const a = t === 'asset';
+    return db.prepare('UPDATE totes SET name = ?, type = ?, brand = ?, model = ?, serial = ?, location_id = ?, updated_at = ? WHERE id = ?')
+      .run(name, t, a ? brand || null : null, a ? model || null : null, a ? serial || null : null, locationId || null, now(), id);
+  },
   touchTote: (id) => db.prepare('UPDATE totes SET updated_at = ? WHERE id = ?').run(now(), id),
   deleteTote: (id) => db.prepare('DELETE FROM totes WHERE id = ?').run(id),
 
@@ -111,15 +135,16 @@ const q = {
 
   search: (term) => {
     const like = `%${term.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
-    return db.prepare(`SELECT i.name AS item_name, t.code, t.name AS tote_name, l.name AS location_name
+    return db.prepare(`SELECT i.name AS item_name, t.code, t.name AS tote_name, t.type, l.name AS location_name
                        FROM items i JOIN totes t ON t.id = i.tote_id
                        LEFT JOIN locations l ON l.id = t.location_id
                        WHERE i.name LIKE ? ESCAPE '\\'
                        UNION ALL
-                       SELECT NULL, t.code, t.name, l.name FROM totes t
+                       SELECT NULL, t.code, t.name, t.type, l.name FROM totes t
                        LEFT JOIN locations l ON l.id = t.location_id
                        WHERE t.name LIKE ? ESCAPE '\\' OR t.code = ?
-                       LIMIT 100`).all(like, like, normalizeCode(term));
+                          OR t.brand LIKE ? ESCAPE '\\' OR t.model LIKE ? ESCAPE '\\' OR t.serial LIKE ? ESCAPE '\\'
+                       LIMIT 100`).all(like, like, normalizeCode(term), like, like, like);
   },
 };
 
@@ -130,6 +155,8 @@ const COLS = {
   users: 'id, name, created_at',
   locations: 'id, name, created_at',
   totes: 'id, code, name, location_id, created_by, created_at, updated_at',
+  // added in v0.2.0; optional in older backups
+  totes_v2: 'type, brand, model, serial',
   items: 'id, tote_id, name, added_by, added_at',
 };
 
@@ -159,6 +186,7 @@ function validateBackup(file) {
   const check = new Database(file, dbOptions({ readonly: true, fileMustExist: true }));
   try {
     for (const [table, cols] of Object.entries(COLS)) {
+      if (table === 'totes_v2') continue;
       check.prepare(`SELECT ${cols} FROM ${table} LIMIT 1`).all();
     }
     return {
@@ -184,7 +212,14 @@ async function restoreFrom(file) {
   try {
     db.transaction(() => {
       wipe(true);
-      for (const [table, cols] of Object.entries(COLS)) {
+      const backupToteCols = db.prepare('PRAGMA r.table_info(totes)').all().map((c) => c.name);
+      for (const [table, base] of Object.entries(COLS)) {
+        if (table === 'totes_v2') continue;
+        let cols = base;
+        if (table === 'totes') {
+          const extra = COLS.totes_v2.split(', ').filter((c) => backupToteCols.includes(c));
+          if (extra.length) cols += ', ' + extra.join(', ');
+        }
         db.exec(`INSERT INTO main.${table} (${cols}) SELECT ${cols} FROM r.${table}`);
       }
     })();
@@ -199,4 +234,4 @@ async function purge(includeUsers) {
   db.transaction(() => wipe(includeUsers))();
 }
 
-module.exports = { db, q, normalizeCode, backupTo, restoreFrom, purge, DATA_DIR };
+module.exports = { db, q, normalizeCode, backupTo, restoreFrom, purge, DATA_DIR, TYPES };

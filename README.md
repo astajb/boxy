@@ -2,6 +2,8 @@
 
 **Scan a tote. See what's inside.**
 
+Totes, bins, shelf bins, boxes, containers and assets, each with a QR label.
+
 Boxy is a dead-simple, self-hosted inventory for storage totes and bins. Every tote gets a short code and a QR label. Scan the label with your phone and you land on that tote's page: a clean list of what's in it, with who added each item and when.
 
 No accounts, no passwords, no categories, no custom fields. If you've bounced off heavier home inventory apps, this is the opposite.
@@ -12,7 +14,10 @@ No accounts, no passwords, no categories, no custom fields. If you've bounced of
 
 - **Short codes**: each tote gets a 4-character code like `RVT2`. Codes skip I, L, O and U so they're easy to read off a label. Each tote lives at `/t/RVT2`.
 - **QR labels**: print one big label per letter page, or a sheet of 6. They print from any normal printer.
-- **Locations**: group totes by where they live (Basement, Garage, Attic).
+- **Storage types**: totes, bins, shelf bins, boxes and containers hold a list of items. Filter the Storage screen by type.
+- **Assets**: laptops, radios, tools. Each asset gets brand, model and serial number fields, plus a timestamped notes log ("new battery", "lent to a neighbor").
+- **Add several at once**: make 24 shelf bins in one go, numbered 1 to 24, and go straight to printing their labels.
+- **Locations**: group everything by where it lives (Basement, Garage, Attic).
 - **Item log**: every item is stamped with the date, time and who added it.
 - **Search**: find which tote the tree skirt is in.
 - **Scan button**: scan labels with a tablet or laptop camera (rear camera preferred). Shows up in Boxy.exe, on `localhost`, or when Boxy is served over HTTPS. Phones can just use their camera app.

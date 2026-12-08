@@ -101,3 +101,29 @@ body.scanning{overflow:hidden}
 .scan-actions{position:absolute;left:0;right:0;bottom:calc(32px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:12px}
 .scan-actions button{background:rgba(255,255,255,.95);color:var(--ink);font-weight:600;font-size:15px;padding:13px 22px;border-radius:14px}
 .scan-actions .scan-flip{background:rgba(255,255,255,.2);color:#fff}
+/* v0.2.0: storage types */
+.tn{display:flex;flex-direction:column;line-height:1.25}
+.code.asset{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.filters{display:flex;gap:6px;overflow-x:auto;margin:10px -22px 0;padding:0 22px 2px;scrollbar-width:none}
+.filters::-webkit-scrollbar{display:none}
+.f{flex:none;font-size:13px;font-weight:600;padding:7px 12px;border-radius:20px;border:1px solid #e4e4e4;color:var(--ink)}
+.f.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.field{display:flex;flex-direction:column;gap:6px}
+.flabel{font-size:13px;font-weight:600;color:var(--mute)}
+.flabel.strong{color:var(--ink);font-size:14.5px;margin-top:4px}
+.hint{font-size:13px;color:var(--mute);margin-top:-2px}
+.types{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stack .ty{display:block;flex-direction:initial;gap:0;color:var(--ink);font-size:inherit;font-weight:inherit;cursor:pointer}
+.ty input{position:absolute;opacity:0;pointer-events:none}
+.ty span{display:flex;flex-direction:column;align-items:center;gap:5px;border:1px solid #e4e4e4;border-radius:12px;padding:12px 4px 10px;text-align:center}
+.ty svg{width:26px;height:26px}
+.ty b{font-size:13px;font-weight:600}
+.ty input:checked + span{background:var(--ink);color:#fff;border-color:var(--ink)}
+.ty input:focus-visible + span{outline:2px solid #999;outline-offset:2px}
+.two{display:flex;gap:10px}.two label{flex:1;min-width:0}
+.stack .qty{width:110px}
+.card{border:1px solid #ececec;border-radius:14px;padding:2px 14px;margin:4px 0 6px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #f3f3f3;font-size:14.5px}
+.kv:last-child{border:0}.kv span{color:var(--mute)}.kv b{font-weight:600;text-align:right;word-break:break-word}
+.kv b.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13.5px}
+.sec{font-size:12px;font-weight:700;color:var(--mute);letter-spacing:.08em;text-transform:uppercase;margin:18px 0 6px}

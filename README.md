@@ -78,6 +78,16 @@ Everything lives in one file, `boxy.db`, inside the volume. You can also copy it
 docker cp boxy:/data/boxy.db ./boxy-backup.db
 ```
 
+## Android app
+
+There's a small Android app with a **Scan label** button that jumps straight to a tote.
+
+1. On your phone, download `boxy.apk` from the [Boxy for Android release](https://github.com/astajb/boxy/releases/tag/android-latest).
+2. Open it and allow your browser to install unknown apps when Android asks.
+3. Enter your Boxy address, the same one you use in the browser.
+
+Long-press **Scan label** to change the server. Printing from the app goes through Android's print menu. Because the app isn't from the Play Store, Android shows a warning the first time you install it.
+
 ## A note on security
 
 Boxy has no passwords by design. It's meant for your home network. If you expose it to the internet, put it behind something that handles sign-in, such as Cloudflare Access, Authelia, or a VPN like Tailscale or WireGuard.

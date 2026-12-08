@@ -300,7 +300,7 @@ function printPage({ title, body, back }) {
 </head><body>
 <div class="toolbar">
   <a href="${esc(back)}">← Back</a>
-  <button onclick="window.print()">Print</button>
+  <button onclick="window.BoxyApp ? BoxyApp.print() : window.print()">Print</button>
 </div>
 ${body}
 </body></html>`;

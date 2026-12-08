@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A simple open-top tote: white outline on the black background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M34,44 h40 v24 a6,6 0 0 1 -6,6 h-28 a6,6 0 0 1 -6,-6 z M39,49 v19 a1,1 0 0 0 1,1 h28 a1,1 0 0 0 1,-1 v-19 z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M30,36 h48 a2,2 0 0 1 2,2 v3 a2,2 0 0 1 -2,2 h-48 a2,2 0 0 1 -2,-2 v-3 a2,2 0 0 1 2,-2 z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M47,54 h14 a2,2 0 0 1 0,4 h-14 a2,2 0 0 1 0,-4 z" />
+</vector>

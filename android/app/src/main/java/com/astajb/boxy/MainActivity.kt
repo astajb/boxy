@@ -71,6 +71,7 @@ class MainActivity : Activity() {
             }
         }
         setContentView(root)
+        server?.let { saved -> server = normalize(saved) }
         if (server == null) showSetup() else showMain()
     }
 
@@ -122,10 +123,19 @@ class MainActivity : Activity() {
     }
 
     private fun normalize(raw: String): String? {
-        var s = raw.trim().trimEnd('/')
+        // Phone keyboards love adding a trailing period or space; strip those.
+        var s = raw.trim().trimEnd('/', '.', ',', ' ')
+        while (s.startsWith("http://http")) s = s.removePrefix("http://")
         if (s.isEmpty() || s == "http:" || s == "https:") return null
         if (!s.startsWith("http://") && !s.startsWith("https://")) s = "http://$s"
-        return if (URLUtil.isValidUrl(s) && Uri.parse(s).host != null) s else null
+        val uri = Uri.parse(s)
+        val host = uri.host ?: return null
+        if (!URLUtil.isValidUrl(s) || host.isEmpty() || host.endsWith(".")) return null
+        // Reject a port that isn't a plain number (e.g. "8892." ).
+        val authority = uri.encodedAuthority ?: return null
+        val portPart = authority.substringAfterLast(':', "")
+        if (authority.contains(':') && !authority.endsWith("]") && portPart.toIntOrNull() == null) return null
+        return s
     }
 
     // ---- main screen ---------------------------------------------------------
@@ -227,7 +237,35 @@ class MainActivity : Activity() {
 
     // ---- web view plumbing ---------------------------------------------------
 
+    private val timeout = Runnable {
+        val wv = web ?: return@Runnable
+        if (wv.progress < 100) {
+            wv.stopLoading()
+            showError(wv, "Timed out after 15 seconds")
+        }
+    }
+
+    private fun showError(view: WebView, detail: String) {
+        val safe = server!!.replace("<", "&lt;") + "<br><small>" + detail.replace("<", "&lt;") + "</small>"
+        view.loadDataWithBaseURL(null, """
+            <html><body style="font-family:sans-serif;padding:40px 28px;color:#141414">
+            <h2 style="margin:0 0 8px">Can't reach Boxy</h2>
+            <p style="color:#8a8a8a;margin:0 0 24px">Tried $safe<br><br>Check that you're on your home network and the server is running.</p>
+            <a href="${server}" style="display:block;text-align:center;background:#141414;color:#fff;padding:16px;border-radius:14px;text-decoration:none;font-weight:600">Try again</a>
+            <p style="color:#8a8a8a;font-size:13px;margin-top:20px">Long-press Scan to change the address.</p>
+            </body></html>""".trimIndent(), "text/html", "utf-8", null)
+    }
+
     private inner class BoxyClient : WebViewClient() {
+        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+            view.removeCallbacks(timeout)
+            if (url != null && url.startsWith("http")) view.postDelayed(timeout, 15_000)
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            view.removeCallbacks(timeout)
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
             val host = Uri.parse(server).host
             if (req.url.host == host) return false
@@ -244,14 +282,8 @@ class MainActivity : Activity() {
 
         override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
             if (!req.isForMainFrame) return
-            val safe = server!!.replace("<", "&lt;") + "<br><small>" + err.description.toString().replace("<", "&lt;") + "</small>"
-            view.loadDataWithBaseURL(null, """
-                <html><body style="font-family:sans-serif;padding:40px 28px;color:#141414">
-                <h2 style="margin:0 0 8px">Can't reach Boxy</h2>
-                <p style="color:#8a8a8a;margin:0 0 24px">Tried $safe<br>Check that you're on your home network and the server is running.</p>
-                <a href="${server}" style="display:block;text-align:center;background:#141414;color:#fff;padding:16px;border-radius:14px;text-decoration:none;font-weight:600">Try again</a>
-                <p style="color:#8a8a8a;font-size:13px;margin-top:20px">Long-press Scan to change the address.</p>
-                </body></html>""".trimIndent(), "text/html", "utf-8", null)
+            view.removeCallbacks(timeout)
+            showError(view, err.description.toString())
         }
     }
 
